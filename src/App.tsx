@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { BookMarked, CalendarRange, CheckSquare, Compass, Upload } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { BookMarked, CalendarRange, CheckSquare, Cloud, Compass, RefreshCw, Upload } from 'lucide-react';
 import { AppState, Course, DayMode, ItemStatus, SyncConfig } from './types';
 import { getTodayISO } from './utils/date';
 import { mergeParsedIntoCourse, parseStudyMarkdown } from './utils/markdownParser';
@@ -35,22 +35,88 @@ export function App() {
   const [isSyncing, setIsSyncing] = useState(false);
 
   const autoSyncTimer = useRef<number | null>(null);
+  const skipNextAutoPushRef = useRef<boolean>(false);
+  const stateRef = useRef<AppState>(state);
+  stateRef.current = state;
 
-  // Persist to localStorage on every change
+  const isCloudConfigured = Boolean(
+    state.syncConfig.supabaseUrl.trim() &&
+      state.syncConfig.supabaseAnonKey.trim() &&
+      state.syncConfig.syncKey.trim(),
+  );
+
+  // Safe auto-pull helper: only replaces local state if remote is newer (or local has no topics yet)
+  const autoPullIfNewer = useCallback(async () => {
+    const cur = stateRef.current;
+    if (
+      !cur.syncConfig.autoSync ||
+      !cur.syncConfig.supabaseUrl.trim() ||
+      !cur.syncConfig.supabaseAnonKey.trim() ||
+      !cur.syncConfig.syncKey.trim()
+    ) {
+      return;
+    }
+    setIsSyncing(true);
+    const res = await pullStateFromCloud(cur);
+    if (res.ok && res.state && res.remoteUpdatedAt) {
+      const localTime = Date.parse(cur.updatedAt || '') || 0;
+      const remoteTime = Date.parse(res.remoteUpdatedAt) || 0;
+      const localTopicCount = cur.courses.reduce((s, c) => s + c.topics.length, 0);
+      const remoteTopicCount = res.state.courses.reduce((s, c) => s + c.topics.length, 0);
+
+      if (remoteTime > localTime || (localTopicCount === 0 && remoteTopicCount > 0)) {
+        skipNextAutoPushRef.current = true;
+        setState(res.state);
+        setSyncStatusMsg(`已自动拉取云端最新进度 (${new Date().toLocaleTimeString()})`);
+      } else {
+        setSyncStatusMsg(`已是最新 (${new Date().toLocaleTimeString()})`);
+      }
+    }
+    setIsSyncing(false);
+  }, []);
+
+  // Auto-pull on app launch and whenever returning from background
+  useEffect(() => {
+    autoPullIfNewer();
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        autoPullIfNewer();
+      }
+    };
+    const handleFocus = () => {
+      autoPullIfNewer();
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('focus', handleFocus);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('focus', handleFocus);
+    };
+  }, [autoPullIfNewer, state.syncConfig.autoSync, state.syncConfig.supabaseUrl, state.syncConfig.syncKey]);
+
+  // Persist to localStorage on every change + auto-push if enabled
   useEffect(() => {
     saveLocalState(state);
+    if (skipNextAutoPushRef.current) {
+      skipNextAutoPushRef.current = false;
+      return;
+    }
     if (
       state.syncConfig.autoSync &&
-      state.syncConfig.supabaseUrl &&
-      state.syncConfig.supabaseAnonKey &&
-      state.syncConfig.syncKey
+      state.syncConfig.supabaseUrl.trim() &&
+      state.syncConfig.supabaseAnonKey.trim() &&
+      state.syncConfig.syncKey.trim()
     ) {
       if (autoSyncTimer.current) window.clearTimeout(autoSyncTimer.current);
       autoSyncTimer.current = window.setTimeout(() => {
+        setIsSyncing(true);
         pushStateToCloud(state).then((res) => {
-          if (res.ok) setSyncStatusMsg(`自动同步完成 (${new Date().toLocaleTimeString()})`);
+          if (res.ok) setSyncStatusMsg(`已自动同步至云端 (${new Date().toLocaleTimeString()})`);
+          setIsSyncing(false);
         });
-      }, 1600);
+      }, 1500);
     }
     return () => {
       if (autoSyncTimer.current) window.clearTimeout(autoSyncTimer.current);
@@ -249,6 +315,7 @@ export function App() {
     const res = await pullStateFromCloud(state);
     setSyncStatusMsg(res.message);
     if (res.ok && res.state) {
+      skipNextAutoPushRef.current = true;
       setState(res.state);
     }
     setIsSyncing(false);
@@ -317,7 +384,25 @@ export function App() {
             </div>
           </div>
 
-          <nav className="flex items-center gap-1 rounded-2xl border border-[#E5DFD3] bg-white p-1">
+          <div className="flex items-center gap-2">
+            {isCloudConfigured && (
+              <button
+                type="button"
+                onClick={handlePullCloud}
+                disabled={isSyncing}
+                title={syncStatusMsg || '点击立即从云端拉取最新进度'}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#E5DFD3] bg-white px-2.5 text-xs font-medium text-[#1E3A5F] transition hover:bg-[#F5F2EB] disabled:opacity-60"
+              >
+                {isSyncing ? (
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Cloud className="h-3.5 w-3.5 text-[#1F7A5A]" />
+                )}
+                <span className="hidden md:inline">{isSyncing ? '同步中' : '云同步'}</span>
+              </button>
+            )}
+
+            <nav className="flex items-center gap-1 rounded-2xl border border-[#E5DFD3] bg-white p-1">
             {navItems.map((item) => {
               const isActive = !activeTopic && activeTab === item.key;
               return (
@@ -349,6 +434,7 @@ export function App() {
               );
             })}
           </nav>
+          </div>
         </div>
       </header>
 

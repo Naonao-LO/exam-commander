@@ -135,7 +135,7 @@ export async function pushStateToCloud(state: AppState): Promise<{ ok: boolean; 
 
 export async function pullStateFromCloud(
   current: AppState,
-): Promise<{ ok: boolean; message: string; state?: AppState }> {
+): Promise<{ ok: boolean; message: string; state?: AppState; remoteUpdatedAt?: string }> {
   const cfg = current.syncConfig;
   if (!isValidSyncConfig(cfg)) {
     return { ok: false, message: '请先填写完整的 Supabase URL、Anon Key 和个人同步口令。' };
@@ -155,17 +155,18 @@ export async function pullStateFromCloud(
       return { ok: false, message: '云端尚无此同步口令的记录，可先在当前设备点击“上传到云端”。' };
     }
     const remote = data.payload as Partial<AppState>;
+    const remoteUpdatedAt = data.updated_at || remote.updatedAt || new Date().toISOString();
     const merged: AppState = {
       courses: Array.isArray(remote.courses) ? remote.courses : current.courses,
       daySettings: remote.daySettings || current.daySettings,
       defaultDailyHours: typeof remote.defaultDailyHours === 'number' ? remote.defaultDailyHours : current.defaultDailyHours,
       syncConfig: {
         ...current.syncConfig,
-        lastSyncedAt: data.updated_at || new Date().toISOString(),
+        lastSyncedAt: remoteUpdatedAt,
       },
-      updatedAt: data.updated_at || new Date().toISOString(),
+      updatedAt: remoteUpdatedAt,
     };
-    return { ok: true, message: '已从云端拉取最新进度', state: merged };
+    return { ok: true, message: '已从云端拉取最新进度', state: merged, remoteUpdatedAt };
   } catch (err) {
     return { ok: false, message: `连接异常：${err instanceof Error ? err.message : String(err)}` };
   }
