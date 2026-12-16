@@ -1,0 +1,95 @@
+@import "tailwindcss";
+@import "katex/dist/katex.min.css";
+
+@layer base {
+  :root {
+    --paper-bg: #F7F5EF;
+    --paper-card: #FFFFFF;
+    --paper-border: #E5DFD3;
+    --ink-primary: #1C2430;
+    --ink-secondary: #526071;
+    --accent-navy: #1E3A5F;
+    --accent-copper: #B85D3B;
+    --accent-pine: #1F7A5A;
+  }
+
+  body {
+    font-family: "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+    background-color: var(--paper-bg);
+    color: var(--ink-primary);
+  }
+}
+
+/* Academic prose & KaTeX refinement for comfortable tablet/desktop paper-assisted study */
+.study-markdown {
+  line-height: 1.78;
+  color: #243040;
+  font-size: 0.965rem;
+}
+
+.study-markdown p {
+  margin-top: 0.45rem;
+  margin-bottom: 0.45rem;
+}
+
+.study-markdown p:first-child {
+  margin-top: 0;
+}
+
+.study-markdown p:last-child {
+  margin-bottom: 0;
+}
+
+.study-markdown ol {
+  list-style-type: decimal;
+  padding-left: 1.4rem;
+  margin: 0.5rem 0;
+}
+
+.study-markdown ul {
+  list-style-type: disc;
+  padding-left: 1.35rem;
+  margin: 0.4rem 0;
+}
+
+.study-markdown li {
+  margin: 0.3rem 0;
+}
+
+.study-markdown strong {
+  color: #152233;
+  font-weight: 600;
+}
+
+.study-markdown .katex-display {
+  margin: 0.85rem 0;
+  padding: 0.7rem 0.9rem;
+  background: #F8F6F1;
+  border: 1px solid #EAE4D8;
+  border-radius: 0.6rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.study-markdown .katex {
+  font-size: 1.04em;
+}
+
+/* Subtle custom scrollbar */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #D6CFC1;
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #B8AF9E;
+}

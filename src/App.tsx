@@ -1,0 +1,424 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { BookMarked, CalendarRange, CheckSquare, Compass, Upload } from 'lucide-react';
+import { AppState, Course, DayMode, ItemStatus, SyncConfig } from './types';
+import { getTodayISO } from './utils/date';
+import { mergeParsedIntoCourse, parseStudyMarkdown } from './utils/markdownParser';
+import { recalculateSchedule } from './utils/scheduler';
+import {
+  COURSE_PALETTE,
+  loadLocalState,
+  pullStateFromCloud,
+  pushStateToCloud,
+  saveLocalState,
+} from './utils/storage';
+import { TodayView } from './components/TodayView';
+import { ScheduleView } from './components/ScheduleView';
+import { ReviewPoolView } from './components/ReviewPoolView';
+import { ImportView } from './components/ImportView';
+import { TopicStudyView } from './components/TopicStudyView';
+
+type TabKey = 'today' | 'schedule' | 'review' | 'import';
+
+interface ActiveTopicRef {
+  courseId: string;
+  topicId: string;
+  phase: 1 | 2;
+}
+
+export function App() {
+  const [state, setState] = useState<AppState>(() => loadLocalState());
+  const [activeTab, setActiveTab] = useState<TabKey>('today');
+  const [selectedDate, setSelectedDate] = useState<string>(() => getTodayISO());
+  const [activeTopic, setActiveTopic] = useState<ActiveTopicRef | null>(null);
+  const [importCourseId, setImportCourseId] = useState<string | undefined>(undefined);
+  const [syncStatusMsg, setSyncStatusMsg] = useState<string | null>(null);
+  const [isSyncing, setIsSyncing] = useState(false);
+
+  const autoSyncTimer = useRef<number | null>(null);
+
+  // Persist to localStorage on every change
+  useEffect(() => {
+    saveLocalState(state);
+    if (
+      state.syncConfig.autoSync &&
+      state.syncConfig.supabaseUrl &&
+      state.syncConfig.supabaseAnonKey &&
+      state.syncConfig.syncKey
+    ) {
+      if (autoSyncTimer.current) window.clearTimeout(autoSyncTimer.current);
+      autoSyncTimer.current = window.setTimeout(() => {
+        pushStateToCloud(state).then((res) => {
+          if (res.ok) setSyncStatusMsg(`自动同步完成 (${new Date().toLocaleTimeString()})`);
+        });
+      }, 1600);
+    }
+    return () => {
+      if (autoSyncTimer.current) window.clearTimeout(autoSyncTimer.current);
+    };
+  }, [state]);
+
+  const mutateState = (updater: (prev: AppState) => AppState) => {
+    setState((prev) => ({
+      ...updater(prev),
+      updatedAt: new Date().toISOString(),
+    }));
+  };
+
+  const handleChangeDayMode = (dateISO: string, mode: DayMode) => {
+    mutateState((prev) => {
+      const nextDaySettings = { ...prev.daySettings, [dateISO]: mode };
+      const nextCourses = recalculateSchedule(prev.courses, nextDaySettings, prev.defaultDailyHours, {
+        resetPinned: false,
+      });
+      return {
+        ...prev,
+        daySettings: nextDaySettings,
+        courses: nextCourses,
+      };
+    });
+  };
+
+  const handleRebalance = (resetPinned = false) => {
+    mutateState((prev) => ({
+      ...prev,
+      courses: recalculateSchedule(prev.courses, prev.daySettings, prev.defaultDailyHours, {
+        resetPinned,
+      }),
+    }));
+  };
+
+  const handleToggleTopicDone = (courseId: string, topicId: string, phase: 1 | 2) => {
+    mutateState((prev) => ({
+      ...prev,
+      courses: prev.courses.map((c) => {
+        if (c.id !== courseId) return c;
+        return {
+          ...c,
+          topics: c.topics.map((t) => {
+            if (t.id !== topicId) return t;
+            if (phase === 1) {
+              return { ...t, round1Status: t.round1Status === 'done' ? 'todo' : 'done' };
+            }
+            return { ...t, round2Status: t.round2Status === 'done' ? 'todo' : 'done' };
+          }),
+        };
+      }),
+    }));
+  };
+
+  const handleUpdateCardStatus = (courseId: string, topicId: string, cardId: string, status: ItemStatus) => {
+    mutateState((prev) => ({
+      ...prev,
+      courses: prev.courses.map((c) => {
+        if (c.id !== courseId) return c;
+        return {
+          ...c,
+          topics: c.topics.map((t) => {
+            if (t.id !== topicId) return t;
+            return {
+              ...t,
+              cards: t.cards.map((card) => (card.id === cardId ? { ...card, status } : card)),
+            };
+          }),
+        };
+      }),
+    }));
+  };
+
+  const handleUpdateProblemStatus = (courseId: string, topicId: string, problemId: string, status: ItemStatus) => {
+    mutateState((prev) => ({
+      ...prev,
+      courses: prev.courses.map((c) => {
+        if (c.id !== courseId) return c;
+        return {
+          ...c,
+          topics: c.topics.map((t) => {
+            if (t.id !== topicId) return t;
+            return {
+              ...t,
+              problems: t.problems.map((prob) => (prob.id === problemId ? { ...prob, status } : prob)),
+            };
+          }),
+        };
+      }),
+    }));
+  };
+
+  const handleUpdateCourse = (courseId: string, patch: Partial<Course>) => {
+    mutateState((prev) => {
+      const nextCourses = prev.courses.map((c) => (c.id === courseId ? { ...c, ...patch } : c));
+      return {
+        ...prev,
+        courses: recalculateSchedule(nextCourses, prev.daySettings, prev.defaultDailyHours, { resetPinned: false }),
+      };
+    });
+  };
+
+  const handleAddCourse = (name: string, examDate: string) => {
+    mutateState((prev) => {
+      const newCourse: Course = {
+        id: `course_${Date.now().toString(36)}`,
+        name,
+        examDate,
+        color: COURSE_PALETTE[prev.courses.length % COURSE_PALETTE.length],
+        priorityMode: 'secondary',
+        round2Days: 2,
+        topics: [],
+      };
+      return {
+        ...prev,
+        courses: [...prev.courses, newCourse],
+      };
+    });
+  };
+
+  const handleDeleteCourse = (courseId: string) => {
+    mutateState((prev) => ({
+      ...prev,
+      courses: prev.courses.filter((c) => c.id !== courseId),
+    }));
+  };
+
+  const handleChangeDefaultHours = (hours: number) => {
+    mutateState((prev) => ({
+      ...prev,
+      defaultDailyHours: hours,
+      courses: recalculateSchedule(prev.courses, prev.daySettings, hours, { resetPinned: false }),
+    }));
+  };
+
+  const handleMoveTopicDate = (courseId: string, topicId: string, phase: 1 | 2, newDateISO: string) => {
+    mutateState((prev) => ({
+      ...prev,
+      courses: prev.courses.map((c) => {
+        if (c.id !== courseId) return c;
+        return {
+          ...c,
+          topics: c.topics.map((t) => {
+            if (t.id !== topicId) return t;
+            if (phase === 1) {
+              return { ...t, round1Date: newDateISO, pinnedRound1: true };
+            }
+            return { ...t, round2Date: newDateISO, pinnedRound2: true };
+          }),
+        };
+      }),
+    }));
+  };
+
+  const handleImportMarkdown = (courseId: string, markdown: string) => {
+    const parsed = parseStudyMarkdown(markdown);
+    mutateState((prev) => {
+      const mergedCourses = prev.courses.map((c) =>
+        c.id === courseId ? mergeParsedIntoCourse(c, parsed.topics) : c,
+      );
+      const scheduled = recalculateSchedule(mergedCourses, prev.daySettings, prev.defaultDailyHours, {
+        resetPinned: false,
+      });
+      return {
+        ...prev,
+        courses: scheduled,
+      };
+    });
+    return {
+      addedOrUpdated: parsed.topics.length,
+      cards: parsed.cardCount,
+      problems: parsed.problemCount,
+    };
+  };
+
+  const handleUpdateSyncConfig = (patch: Partial<SyncConfig>) => {
+    setState((prev) => ({
+      ...prev,
+      syncConfig: { ...prev.syncConfig, ...patch },
+    }));
+  };
+
+  const handlePushCloud = async () => {
+    setIsSyncing(true);
+    const res = await pushStateToCloud(state);
+    setSyncStatusMsg(res.message);
+    if (res.ok && res.syncedAt) {
+      handleUpdateSyncConfig({ lastSyncedAt: res.syncedAt });
+    }
+    setIsSyncing(false);
+  };
+
+  const handlePullCloud = async () => {
+    setIsSyncing(true);
+    const res = await pullStateFromCloud(state);
+    setSyncStatusMsg(res.message);
+    if (res.ok && res.state) {
+      setState(res.state);
+    }
+    setIsSyncing(false);
+  };
+
+  const handleImportFullBackup = (jsonText: string): boolean => {
+    try {
+      const parsed = JSON.parse(jsonText) as AppState;
+      if (!Array.isArray(parsed.courses)) return false;
+      setState({
+        ...parsed,
+        syncConfig: state.syncConfig,
+        updatedAt: new Date().toISOString(),
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const totalFuzzyCount = state.courses.reduce(
+    (sum, c) =>
+      sum +
+      c.topics.reduce(
+        (ts, t) =>
+          ts +
+          t.cards.filter((card) => card.status === 'fuzzy').length +
+          t.problems.filter((prob) => prob.status === 'fuzzy').length,
+        0,
+      ),
+    0,
+  );
+
+  const activeCourseObj = activeTopic ? state.courses.find((c) => c.id === activeTopic.courseId) : undefined;
+  const activeTopicObj =
+    activeTopic && activeCourseObj ? activeCourseObj.topics.find((t) => t.id === activeTopic.topicId) : undefined;
+
+  const navItems: { key: TabKey; label: string; icon: React.ReactNode; badge?: number }[] = [
+    { key: 'today', label: '今日指令', icon: <CheckSquare className="h-4 w-4" /> },
+    { key: 'schedule', label: '全局排期', icon: <CalendarRange className="h-4 w-4" /> },
+    { key: 'review', label: '二轮薄弱池', icon: <BookMarked className="h-4 w-4" />, badge: totalFuzzyCount },
+    { key: 'import', label: '资料导入', icon: <Upload className="h-4 w-4" /> },
+  ];
+
+  return (
+    <div className="min-h-screen bg-[#F7F5EF] text-[#1C2430]">
+      {/* Clean Sticky Navigation */}
+      <header
+        className="sticky top-0 z-30 border-b border-[#E5DFD3] bg-[#F7F5EF]/95 backdrop-blur-md"
+        style={{ paddingTop: 'env(safe-area-inset-top)' }}
+      >
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
+          <div
+            onClick={() => {
+              setActiveTopic(null);
+              setActiveTab('today');
+            }}
+            className="flex cursor-pointer items-center gap-2.5"
+          >
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#1E3A5F] text-white shadow-xs">
+              <Compass className="h-5 w-5" />
+            </div>
+            <div>
+              <h1 className="text-sm font-bold tracking-tight text-[#18202B] sm:text-base">期末复习指挥官</h1>
+              <p className="hidden text-[11px] text-[#64748B] sm:block">两轮节奏 · 理解着背 · 纸笔自主思考</p>
+            </div>
+          </div>
+
+          <nav className="flex items-center gap-1 rounded-2xl border border-[#E5DFD3] bg-white p-1">
+            {navItems.map((item) => {
+              const isActive = !activeTopic && activeTab === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => {
+                    setActiveTopic(null);
+                    setActiveTab(item.key);
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition sm:px-3.5 sm:text-sm ${
+                    isActive
+                      ? 'bg-[#1E3A5F] text-white shadow-xs'
+                      : 'text-[#526071] hover:bg-[#F5F2EB] hover:text-[#18202B]'
+                  }`}
+                >
+                  {item.icon}
+                  <span className="hidden sm:inline">{item.label}</span>
+                  {item.badge !== undefined && item.badge > 0 && (
+                    <span
+                      className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${
+                        isActive ? 'bg-white/20 text-white' : 'bg-[#FDF0EA] text-[#B85D3B]'
+                      }`}
+                    >
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+      </header>
+
+      {/* Main Content Area */}
+      <main className="px-4 pt-6 sm:px-6">
+        {activeTopic && activeCourseObj && activeTopicObj ? (
+          <TopicStudyView
+            course={activeCourseObj}
+            topic={activeTopicObj}
+            phase={activeTopic.phase}
+            onBack={() => setActiveTopic(null)}
+            onToggleTopicDone={handleToggleTopicDone}
+            onUpdateCardStatus={handleUpdateCardStatus}
+            onUpdateProblemStatus={handleUpdateProblemStatus}
+            onGoImport={(cid) => {
+              setActiveTopic(null);
+              setImportCourseId(cid);
+              setActiveTab('import');
+            }}
+          />
+        ) : activeTab === 'today' ? (
+          <TodayView
+            state={state}
+            selectedDate={selectedDate}
+            onSelectDate={setSelectedDate}
+            onChangeDayMode={handleChangeDayMode}
+            onRebalance={() => handleRebalance(false)}
+            onOpenTopic={(courseId, topicId, phase) => setActiveTopic({ courseId, topicId, phase })}
+            onToggleTopicDone={handleToggleTopicDone}
+            onGoImport={(cid) => {
+              setImportCourseId(cid);
+              setActiveTab('import');
+            }}
+            onGoSchedule={() => setActiveTab('schedule')}
+          />
+        ) : activeTab === 'schedule' ? (
+          <ScheduleView
+            state={state}
+            onUpdateCourse={handleUpdateCourse}
+            onAddCourse={handleAddCourse}
+            onDeleteCourse={handleDeleteCourse}
+            onChangeDefaultHours={handleChangeDefaultHours}
+            onChangeDayMode={handleChangeDayMode}
+            onRebalance={handleRebalance}
+            onMoveTopicDate={handleMoveTopicDate}
+            onOpenTopic={(courseId, topicId, phase) => setActiveTopic({ courseId, topicId, phase })}
+          />
+        ) : activeTab === 'review' ? (
+          <ReviewPoolView
+            state={state}
+            onUpdateCardStatus={handleUpdateCardStatus}
+            onUpdateProblemStatus={handleUpdateProblemStatus}
+            onOpenTopic={(courseId, topicId, phase) => setActiveTopic({ courseId, topicId, phase })}
+          />
+        ) : (
+          <ImportView
+            state={state}
+            initialCourseId={importCourseId}
+            onImportMarkdown={handleImportMarkdown}
+            onUpdateSyncConfig={handleUpdateSyncConfig}
+            onPushCloud={handlePushCloud}
+            onPullCloud={handlePullCloud}
+            onImportFullBackup={handleImportFullBackup}
+            syncStatusMsg={syncStatusMsg}
+            isSyncing={isSyncing}
+          />
+        )}
+      </main>
+    </div>
+  );
+}
+
+export default App;

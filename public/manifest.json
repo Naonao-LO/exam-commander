@@ -1,0 +1,17 @@
+{
+  "name": "期末复习指挥官",
+  "short_name": "期末指挥官",
+  "description": "面向材料学科的科学排期、两轮复习与纸笔自主思考辅助工具",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F7F5EF",
+  "theme_color": "#1E3A5F",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
