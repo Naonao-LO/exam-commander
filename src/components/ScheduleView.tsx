@@ -346,7 +346,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
                             {task.phase === 1 ? '一轮' : '二轮'}
                           </span>
                           <span className={`font-medium ${isDone ? 'text-[#5A6B62] line-through' : 'text-[#18202B]'}`}>
-                            专题 {task.topic.order}：{task.topic.title}
+                            {task.topic.title}
                           </span>
                           {isPinned && (
                             <span className="inline-flex items-center gap-0.5 text-[11px] text-[#64748B]" title="手动调整过日期">

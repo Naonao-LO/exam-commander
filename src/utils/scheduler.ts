@@ -2,7 +2,9 @@ import { Course, DayMode, ScheduledTask, Topic } from '../types';
 import { addDaysISO, diffDaysISO, getDateRangeISO, getTodayISO } from './date';
 
 export function getTopicRound1Load(topic: Topic): number {
-  return topic.importance === '高' ? 2.5 : 1.5;
+  if (topic.importance === '高') return 2.5;
+  if (topic.importance === '低') return 0.6;
+  return 1.5;
 }
 
 export function getTopicRound2Load(): number {

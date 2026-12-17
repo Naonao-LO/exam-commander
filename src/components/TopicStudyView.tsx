@@ -3,14 +3,18 @@ import {
   ArrowLeft,
   BookOpen,
   CheckCircle2,
+  CheckSquare,
   ChevronDown,
   ChevronUp,
   Circle,
   Eye,
+  FileText,
   Flag,
   Lightbulb,
   PenTool,
+  Plus,
   Sparkles,
+  Square,
   Upload,
 } from 'lucide-react';
 import { Course, ItemStatus, PracticeProblem, PrincipleCard, Topic } from '../types';
@@ -22,6 +26,8 @@ interface TopicStudyViewProps {
   phase: 1 | 2;
   onBack: () => void;
   onToggleTopicDone: (courseId: string, topicId: string, phase: 1 | 2) => void;
+  onToggleChecklistItem: (courseId: string, topicId: string, itemId: string) => void;
+  onAppendNotes: (courseId: string, topicId: string, extraMarkdown: string) => void;
   onUpdateCardStatus: (courseId: string, topicId: string, cardId: string, status: ItemStatus) => void;
   onUpdateProblemStatus: (courseId: string, topicId: string, problemId: string, status: ItemStatus) => void;
   onGoImport: (courseId: string) => void;
@@ -33,15 +39,25 @@ export const TopicStudyView: React.FC<TopicStudyViewProps> = ({
   phase,
   onBack,
   onToggleTopicDone,
+  onToggleChecklistItem,
+  onAppendNotes,
   onUpdateCardStatus,
   onUpdateProblemStatus,
   onGoImport,
 }) => {
   const [expandedCards, setExpandedCards] = useState<Record<string, boolean>>({});
   const [problemStage, setProblemStage] = useState<Record<string, number>>({});
-  const [onlyFuzzy, setOnlyFuzzy] = useState(phase === 2 && (topic.cards.some((c) => c.status === 'fuzzy') || topic.problems.some((p) => p.status === 'fuzzy')));
+  const [showAppendBox, setShowAppendBox] = useState(false);
+  const [appendDraft, setAppendDraft] = useState('');
+  const [onlyFuzzy, setOnlyFuzzy] = useState(
+    phase === 2 &&
+      (topic.cards.some((c) => c.status === 'fuzzy') || topic.problems.some((p) => p.status === 'fuzzy')),
+  );
 
   const isDone = phase === 1 ? topic.round1Status === 'done' : topic.round2Status === 'done';
+  const checklist = topic.checklist || [];
+  const hasNotes = Boolean(topic.notesMarkdown && topic.notesMarkdown.trim().length > 0);
+  const hasAnyContent = hasNotes || checklist.length > 0 || topic.cards.length > 0 || topic.problems.length > 0;
 
   const visibleCards = onlyFuzzy ? topic.cards.filter((c) => c.status === 'fuzzy') : topic.cards;
   const visibleProblems = onlyFuzzy ? topic.problems.filter((p) => p.status === 'fuzzy') : topic.problems;
@@ -344,14 +360,18 @@ export const TopicStudyView: React.FC<TopicStudyViewProps> = ({
               </span>
               <span
                 className={`rounded-full px-2 py-0.5 font-medium ${
-                  topic.importance === '高' ? 'bg-[#FDF0EA] text-[#B85D3B]' : 'bg-[#F1F5F9] text-[#475569]'
+                  topic.importance === '高'
+                    ? 'bg-[#FDF0EA] text-[#B85D3B]'
+                    : topic.importance === '低'
+                      ? 'bg-[#F1F5F9] text-[#64748B]'
+                      : 'bg-[#FEF3C7] text-[#92400E]'
                 }`}
               >
-                重要度：{topic.importance}
+                {topic.importance === '高' ? '必考重点' : topic.importance === '低' ? '了解即可' : '高频重点'}
               </span>
             </div>
             <h2 className="mt-1.5 text-lg font-bold text-[#18202B] sm:text-xl">
-              专题 {topic.order}：{topic.title}
+              {topic.title}
             </h2>
           </div>
         </div>
@@ -388,69 +408,180 @@ export const TopicStudyView: React.FC<TopicStudyViewProps> = ({
       )}
 
       {/* Outline summary if no detailed content yet */}
-      {topic.cards.length === 0 && topic.problems.length === 0 ? (
+      {!hasAnyContent ? (
         <div className="rounded-2xl border border-dashed border-[#D6CFC1] bg-white p-8 text-center">
           <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F4F0E7] text-[#1E3A5F]">
             <Upload className="h-5 w-5" />
           </div>
-          <h3 className="text-base font-semibold text-[#1C2430]">本专题目前只有大纲，尚未导入原理卡与重点题</h3>
+          <h3 className="text-base font-semibold text-[#1C2430]">本节目前只有标题大纲，尚未粘贴复习重点</h3>
           {topic.summary && (
             <div className="mx-auto mt-3 max-w-2xl rounded-xl border border-[#ECE7DC] bg-[#FAF8F4] p-4 text-left">
-              <div className="mb-1 text-xs font-semibold text-[#64748B]">大纲核心考点</div>
+              <div className="mb-1 text-xs font-semibold text-[#64748B]">核心考点提示</div>
               <MarkdownRenderer content={topic.summary} />
             </div>
           )}
-          <button
-            type="button"
-            onClick={() => onGoImport(course.id)}
-            className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#1E3A5F] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#162C49]"
-          >
-            <Upload className="h-4 w-4" />
-            去导入本专题的 Gemini 复习包
-          </button>
+          <div className="mt-5 flex flex-wrap justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setShowAppendBox(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#1E3A5F] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#162C49]"
+            >
+              <Plus className="h-4 w-4" />
+              直接粘贴本节重点笔记
+            </button>
+            <button
+              type="button"
+              onClick={() => onGoImport(course.id)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#DCD4C5] bg-white px-4 py-2.5 text-sm font-medium text-[#1E3A5F] hover:bg-[#F5F2EB]"
+            >
+              <Upload className="h-4 w-4" />
+              去导入中心批量导入
+            </button>
+          </div>
         </div>
       ) : (
-        <div className="space-y-8">
-          {/* Section 1: Principle Cards */}
-          <section>
-            <div className="mb-3.5 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <BookOpen className="h-5 w-5 text-[#1E3A5F]" />
-                <h3 className="text-base font-bold text-[#1C2430]">
-                  第一步：理清原理 · 理解着背
-                  <span className="ml-2 text-xs font-normal text-[#64748B]">（共 {visibleCards.length} 张）</span>
-                </h3>
+        <div className="space-y-7">
+          {/* Interactive Checklist extracted from □ / - [ ] lines */}
+          {checklist.length > 0 && (
+            <section className="rounded-2xl border border-[#E5DFD3] bg-white p-5">
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <CheckSquare className="h-5 w-5 text-[#1F7A5A]" />
+                  <h3 className="text-base font-bold text-[#1C2430]">
+                    本节复习任务清单
+                    <span className="ml-2 text-xs font-normal text-[#64748B]">
+                      （已完成 {checklist.filter((c) => c.done).length}/{checklist.length}）
+                    </span>
+                  </h3>
+                </div>
               </div>
-            </div>
-            {visibleCards.length === 0 ? (
-              <div className="rounded-xl border border-[#EAE4D8] bg-white/70 p-4 text-sm text-[#64748B]">
-                本专题暂无标记为“模糊”的原理卡。
+              <div className="space-y-2">
+                {checklist.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => onToggleChecklistItem(course.id, topic.id, item.id)}
+                    className={`flex w-full items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-left text-sm transition ${
+                      item.done
+                        ? 'border-[#CFE3D9] bg-[#F7FBF9] text-[#64748B] line-through'
+                        : 'border-[#EAE4D8] bg-[#FCFBF8] text-[#1C2430] hover:border-[#C9C0AF]'
+                    }`}
+                  >
+                    {item.done ? (
+                      <CheckSquare className="mt-0.5 h-4 w-4 shrink-0 text-[#1F7A5A]" />
+                    ) : (
+                      <Square className="mt-0.5 h-4 w-4 shrink-0 text-[#94A3B8]" />
+                    )}
+                    <span className="leading-relaxed">{item.text}</span>
+                  </button>
+                ))}
               </div>
-            ) : (
-              <div className="space-y-3.5">{visibleCards.map((c, idx) => renderCard(c, idx))}</div>
-            )}
-          </section>
+            </section>
+          )}
 
-          {/* Section 2: Practice Problems */}
-          <section>
-            <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <PenTool className="h-5 w-5 text-[#B85D3B]" />
-                <h3 className="text-base font-bold text-[#1C2430]">
-                  第二步：重点题型 · 纸上自主代练
-                  <span className="ml-2 text-xs font-normal text-[#64748B]">（共 {visibleProblems.length} 题）</span>
-                </h3>
+          {/* Natural Full Chapter Notes (tables, formulas, bullet lists preserved verbatim) */}
+          {hasNotes && (
+            <section className="rounded-2xl border border-[#E5DFD3] bg-white p-5 sm:p-6">
+              <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2 border-b border-[#EFECE4] pb-3">
+                <div className="flex items-center gap-2">
+                  <FileText className="h-5 w-5 text-[#1E3A5F]" />
+                  <h3 className="text-base font-bold text-[#1C2430]">本节重点讲义与对照表</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowAppendBox((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#DCD4C5] bg-[#FAF8F4] px-2.5 py-1 text-xs font-medium text-[#1E3A5F] hover:bg-[#EFECE4]"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  追加追问笔记
+                </button>
               </div>
-              <span className="text-xs text-[#6B7280]">建议先在草稿纸独立推演，卡壳再逐级点开 Hint</span>
-            </div>
-            {visibleProblems.length === 0 ? (
-              <div className="rounded-xl border border-[#EAE4D8] bg-white/70 p-4 text-sm text-[#64748B]">
-                本专题暂无标记为“卡壳”的重点题。
+              <MarkdownRenderer content={topic.notesMarkdown || ''} />
+            </section>
+          )}
+
+          {/* Optional Structured Principle Cards */}
+          {topic.cards.length > 0 && (
+            <section>
+              <div className="mb-3.5 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <BookOpen className="h-5 w-5 text-[#1E3A5F]" />
+                  <h3 className="text-base font-bold text-[#1C2430]">
+                    理清原理 · 理解着背
+                    <span className="ml-2 text-xs font-normal text-[#64748B]">（共 {visibleCards.length} 张）</span>
+                  </h3>
+                </div>
               </div>
-            ) : (
-              <div className="space-y-4">{visibleProblems.map((p, idx) => renderProblem(p, idx))}</div>
-            )}
-          </section>
+              {visibleCards.length === 0 ? (
+                <div className="rounded-xl border border-[#EAE4D8] bg-white/70 p-4 text-sm text-[#64748B]">
+                  本节暂无标记为“模糊”的原理卡。
+                </div>
+              ) : (
+                <div className="space-y-3.5">{visibleCards.map((c, idx) => renderCard(c, idx))}</div>
+              )}
+            </section>
+          )}
+
+          {/* Optional Structured Practice Problems */}
+          {topic.problems.length > 0 && (
+            <section>
+              <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <PenTool className="h-5 w-5 text-[#B85D3B]" />
+                  <h3 className="text-base font-bold text-[#1C2430]">
+                    重点题型 · 纸上自主代练
+                    <span className="ml-2 text-xs font-normal text-[#64748B]">（共 {visibleProblems.length} 题）</span>
+                  </h3>
+                </div>
+                <span className="text-xs text-[#6B7280]">建议先在草稿纸独立推演，卡壳再逐级点开 Hint</span>
+              </div>
+              {visibleProblems.length === 0 ? (
+                <div className="rounded-xl border border-[#EAE4D8] bg-white/70 p-4 text-sm text-[#64748B]">
+                  本节暂无标记为“卡壳”的重点题。
+                </div>
+              ) : (
+                <div className="space-y-4">{visibleProblems.map((p, idx) => renderProblem(p, idx))}</div>
+              )}
+            </section>
+          )}
+        </div>
+      )}
+
+      {/* Quick append box for follow-up Gemini Q&A */}
+      {showAppendBox && (
+        <div className="mt-5 rounded-2xl border border-[#C9D8EB] bg-white p-5 shadow-xs">
+          <div className="mb-2 text-sm font-bold text-[#1E3A5F]">向本节追加补充笔记（如追问 Gemini 得到的深度详解）</div>
+          <textarea
+            value={appendDraft}
+            onChange={(e) => setAppendDraft(e.target.value)}
+            rows={7}
+            placeholder="把和 Gemini 追问出来的内容（支持表格、列表、公式）直接粘贴到这里..."
+            className="w-full rounded-xl border border-[#DCD4C5] bg-[#FCFBF8] p-3 font-mono text-xs leading-relaxed focus:border-[#1E3A5F] focus:bg-white focus:outline-none"
+          />
+          <div className="mt-3 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setShowAppendBox(false);
+                setAppendDraft('');
+              }}
+              className="rounded-lg border border-[#DCD4C5] px-3.5 py-1.5 text-xs font-medium text-[#526071]"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              disabled={!appendDraft.trim()}
+              onClick={() => {
+                onAppendNotes(course.id, topic.id, appendDraft);
+                setAppendDraft('');
+                setShowAppendBox(false);
+              }}
+              className="rounded-lg bg-[#1E3A5F] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#162C49] disabled:opacity-40"
+            >
+              追加并保存
+            </button>
+          </div>
         </div>
       )}
     </div>

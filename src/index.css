@@ -75,6 +75,62 @@
   font-size: 1.04em;
 }
 
+/* Academic Markdown tables (great for comparison matrices on tablet & phone) */
+.study-markdown table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.9rem 0;
+  font-size: 0.875rem;
+  display: block;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border-radius: 0.65rem;
+  border: 1px solid #E2DACB;
+}
+
+.study-markdown thead {
+  background-color: #1E3A5F;
+  color: #FFFFFF;
+}
+
+.study-markdown th {
+  text-align: left;
+  font-weight: 600;
+  padding: 0.55rem 0.75rem;
+  white-space: nowrap;
+  border-bottom: 1px solid #1E3A5F;
+}
+
+.study-markdown td {
+  padding: 0.55rem 0.75rem;
+  border-top: 1px solid #EAE4D8;
+  vertical-align: top;
+  min-width: 110px;
+}
+
+.study-markdown tbody tr:nth-child(even) {
+  background-color: #FAF8F4;
+}
+
+.study-markdown blockquote {
+  border-left: 3px solid #1E3A5F;
+  background: #F6F3EC;
+  padding: 0.5rem 0.9rem;
+  margin: 0.6rem 0;
+  border-radius: 0 0.5rem 0.5rem 0;
+  color: #334155;
+}
+
+.study-markdown h1,
+.study-markdown h2,
+.study-markdown h3,
+.study-markdown h4 {
+  color: #18202B;
+  font-weight: 700;
+  margin-top: 1rem;
+  margin-bottom: 0.45rem;
+}
+
 /* Subtle custom scrollbar */
 ::-webkit-scrollbar {
   width: 7px;

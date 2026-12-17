@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { BookMarked, CalendarRange, CheckSquare, Cloud, Compass, Download, RefreshCw, Upload, X } from 'lucide-react';
 import { AppState, Course, DayMode, ItemStatus, SyncConfig } from './types';
 import { getTodayISO } from './utils/date';
-import { mergeParsedIntoCourse, parseStudyMarkdown } from './utils/markdownParser';
+import { appendNotesToTopic, mergeParsedIntoCourse, ParsedTopicDraft } from './utils/markdownParser';
 import { recalculateSchedule } from './utils/scheduler';
 import {
   COURSE_PALETTE,
@@ -293,12 +293,37 @@ export function App() {
     }));
   };
 
-  const handleImportMarkdown = (courseId: string, markdown: string) => {
-    const parsed = parseStudyMarkdown(markdown);
+  const handleToggleChecklistItem = (courseId: string, topicId: string, itemId: string) => {
+    mutateState((prev) => ({
+      ...prev,
+      courses: prev.courses.map((c) => {
+        if (c.id !== courseId) return c;
+        return {
+          ...c,
+          topics: c.topics.map((t) => {
+            if (t.id !== topicId) return t;
+            return {
+              ...t,
+              checklist: (t.checklist || []).map((item) =>
+                item.id === itemId ? { ...item, done: !item.done } : item,
+              ),
+            };
+          }),
+        };
+      }),
+    }));
+  };
+
+  const handleAppendNotesToTopic = (courseId: string, topicId: string, extraMarkdown: string) => {
+    mutateState((prev) => ({
+      ...prev,
+      courses: prev.courses.map((c) => (c.id === courseId ? appendNotesToTopic(c, topicId, extraMarkdown) : c)),
+    }));
+  };
+
+  const handleImportDrafts = (courseId: string, drafts: ParsedTopicDraft[]) => {
     mutateState((prev) => {
-      const mergedCourses = prev.courses.map((c) =>
-        c.id === courseId ? mergeParsedIntoCourse(c, parsed.topics) : c,
-      );
+      const mergedCourses = prev.courses.map((c) => (c.id === courseId ? mergeParsedIntoCourse(c, drafts) : c));
       const scheduled = recalculateSchedule(mergedCourses, prev.daySettings, prev.defaultDailyHours, {
         resetPinned: false,
       });
@@ -308,9 +333,10 @@ export function App() {
       };
     });
     return {
-      addedOrUpdated: parsed.topics.length,
-      cards: parsed.cardCount,
-      problems: parsed.problemCount,
+      addedOrUpdated: drafts.length,
+      checklists: drafts.reduce((sum, d) => sum + (d.checklist?.length || 0), 0),
+      cards: drafts.reduce((sum, d) => sum + d.cards.length, 0),
+      problems: drafts.reduce((sum, d) => sum + d.problems.length, 0),
     };
   };
 
@@ -502,6 +528,8 @@ export function App() {
             phase={activeTopic.phase}
             onBack={() => setActiveTopic(null)}
             onToggleTopicDone={handleToggleTopicDone}
+            onToggleChecklistItem={handleToggleChecklistItem}
+            onAppendNotes={handleAppendNotesToTopic}
             onUpdateCardStatus={handleUpdateCardStatus}
             onUpdateProblemStatus={handleUpdateProblemStatus}
             onGoImport={(cid) => {
@@ -548,7 +576,8 @@ export function App() {
           <ImportView
             state={state}
             initialCourseId={importCourseId}
-            onImportMarkdown={handleImportMarkdown}
+            onImportDrafts={handleImportDrafts}
+            onAppendNotesToTopic={handleAppendNotesToTopic}
             onUpdateSyncConfig={handleUpdateSyncConfig}
             onPushCloud={handlePushCloud}
             onPullCloud={handlePullCloud}

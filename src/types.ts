@@ -1,4 +1,4 @@
-export type Importance = '高' | '中';
+export type Importance = '高' | '中' | '低';
 
 export type ItemStatus = 'unseen' | 'mastered' | 'fuzzy';
 
@@ -29,6 +29,12 @@ export interface PracticeProblem {
   status: ItemStatus;
 }
 
+export interface ChecklistItem {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
 export interface Topic {
   id: string;
   order: number;
@@ -36,6 +42,8 @@ export interface Topic {
   title: string;
   importance: Importance;
   summary?: string;
+  notesMarkdown?: string;
+  checklist?: ChecklistItem[];
   cards: PrincipleCard[];
   problems: PracticeProblem[];
   round1Status: TopicPhaseStatus;

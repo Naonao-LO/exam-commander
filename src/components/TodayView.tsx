@@ -58,6 +58,9 @@ export const TodayView: React.FC<TodayViewProps> = ({
     const isDone = task.phase === 1 ? task.topic.round1Status === 'done' : task.topic.round2Status === 'done';
     const cardCount = task.topic.cards.length;
     const probCount = task.topic.problems.length;
+    const checklist = task.topic.checklist || [];
+    const checklistDone = checklist.filter((c) => c.done).length;
+    const hasNotes = Boolean(task.topic.notesMarkdown && task.topic.notesMarkdown.trim().length > 0);
     const fuzzyCount =
       task.topic.cards.filter((c) => c.status === 'fuzzy').length +
       task.topic.problems.filter((p) => p.status === 'fuzzy').length;
@@ -104,10 +107,14 @@ export const TodayView: React.FC<TodayViewProps> = ({
               </span>
               <span
                 className={`rounded-full px-2 py-0.5 font-medium ${
-                  task.topic.importance === '高' ? 'bg-[#FEF3C7] text-[#92400E]' : 'bg-[#F1F5F9] text-[#475569]'
+                  task.topic.importance === '高'
+                    ? 'bg-[#FDF0EA] text-[#B85D3B]'
+                    : task.topic.importance === '低'
+                      ? 'bg-[#F1F5F9] text-[#64748B]'
+                      : 'bg-[#FEF3C7] text-[#92400E]'
                 }`}
               >
-                重要度：{task.topic.importance}
+                {task.topic.importance === '高' ? '必考重点' : task.topic.importance === '低' ? '了解即可' : '高频重点'}
               </span>
               {fuzzyCount > 0 && (
                 <span className="rounded-full bg-[#FDF0EA] px-2 py-0.5 font-medium text-[#B85D3B]">
@@ -121,7 +128,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
                 isDone ? 'text-[#5A6B62] line-through' : 'text-[#18202B] group-hover:text-[#1E3A5F]'
               }`}
             >
-              专题 {task.topic.order}：{task.topic.title}
+              {task.topic.title}
             </h3>
 
             {task.topic.summary && (
@@ -130,18 +137,20 @@ export const TodayView: React.FC<TodayViewProps> = ({
 
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#64748B]">
               <div className="flex flex-wrap items-center gap-3">
-                {cardCount > 0 || probCount > 0 ? (
-                  <>
-                    <span>原理卡 {cardCount} 张</span>
-                    <span>·</span>
-                    <span>重点题型 {probCount} 道</span>
-                  </>
-                ) : (
-                  <span className="text-[#B85D3B]">大纲已排期 · 待导入详版原理与题目</span>
+                {checklist.length > 0 && (
+                  <span>
+                    清单 {checklistDone}/{checklist.length}
+                  </span>
+                )}
+                {hasNotes && <span>含完整讲义/表格</span>}
+                {cardCount > 0 && <span>原理卡 {cardCount} 张</span>}
+                {probCount > 0 && <span>重点题 {probCount} 道</span>}
+                {!hasNotes && checklist.length === 0 && cardCount === 0 && probCount === 0 && (
+                  <span className="text-[#B85D3B]">仅大纲 · 点进入可随时补充本节笔记</span>
                 )}
               </div>
               <span className="inline-flex items-center gap-1 font-semibold text-[#1E3A5F] group-hover:translate-x-0.5 transition">
-                进入纸笔演练
+                打开本节复习
                 <ArrowRight className="h-3.5 w-3.5" />
               </span>
             </div>
