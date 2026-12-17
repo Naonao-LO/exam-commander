@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { BookMarked, CalendarRange, CheckSquare, Cloud, Compass, RefreshCw, Upload } from 'lucide-react';
+import { BookMarked, CalendarRange, CheckSquare, Cloud, Compass, Download, RefreshCw, Upload, X } from 'lucide-react';
 import { AppState, Course, DayMode, ItemStatus, SyncConfig } from './types';
 import { getTodayISO } from './utils/date';
 import { mergeParsedIntoCourse, parseStudyMarkdown } from './utils/markdownParser';
@@ -11,6 +11,7 @@ import {
   pushStateToCloud,
   saveLocalState,
 } from './utils/storage';
+import { checkForAppUpdate, UpdateCheckResult } from './utils/updater';
 import { TodayView } from './components/TodayView';
 import { ScheduleView } from './components/ScheduleView';
 import { ReviewPoolView } from './components/ReviewPoolView';
@@ -33,6 +34,9 @@ export function App() {
   const [importCourseId, setImportCourseId] = useState<string | undefined>(undefined);
   const [syncStatusMsg, setSyncStatusMsg] = useState<string | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
+  const [dismissedUpdateBanner, setDismissedUpdateBanner] = useState(false);
+  const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
 
   const autoSyncTimer = useRef<number | null>(null);
   const skipNextAutoPushRef = useRef<boolean>(false);
@@ -95,6 +99,23 @@ export function App() {
       window.removeEventListener('focus', handleFocus);
     };
   }, [autoPullIfNewer, state.syncConfig.autoSync, state.syncConfig.supabaseUrl, state.syncConfig.syncKey]);
+
+  // Silent update check once on launch
+  useEffect(() => {
+    checkForAppUpdate().then((res) => {
+      if (res.hasUpdate) {
+        setUpdateInfo(res);
+      }
+    });
+  }, []);
+
+  const handleManualCheckUpdate = async () => {
+    setIsCheckingUpdate(true);
+    const res = await checkForAppUpdate();
+    setUpdateInfo(res);
+    if (res.hasUpdate) setDismissedUpdateBanner(false);
+    setIsCheckingUpdate(false);
+  };
 
   // Persist to localStorage on every change + auto-push if enabled
   useEffect(() => {
@@ -438,6 +459,40 @@ export function App() {
         </div>
       </header>
 
+      {/* Update Available Banner */}
+      {updateInfo?.hasUpdate && !dismissedUpdateBanner && (
+        <div className="border-b border-[#D4E4F4] bg-[#EEF5FC] px-4 py-2.5 text-xs text-[#1E3A5F] sm:px-6">
+          <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="rounded-full bg-[#1E3A5F] px-2 py-0.5 text-[10px] font-bold text-white">新版本</span>
+              <span>
+                发现 <strong>v{updateInfo.latestVersion}</strong>（当前 v{updateInfo.currentVersion}），可直接下载新版
+                APK 覆盖安装。
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <a
+                href={updateInfo.downloadUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 rounded-lg bg-[#1E3A5F] px-3 py-1 font-semibold text-white hover:bg-[#162C49]"
+              >
+                <Download className="h-3.5 w-3.5" />
+                一键下载新版 APK
+              </a>
+              <button
+                type="button"
+                onClick={() => setDismissedUpdateBanner(true)}
+                className="rounded-lg p-1 text-[#526071] hover:bg-white/60"
+                title="暂不更新"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Main Content Area */}
       <main className="px-4 pt-6 sm:px-6">
         {activeTopic && activeCourseObj && activeTopicObj ? (
@@ -500,6 +555,9 @@ export function App() {
             onImportFullBackup={handleImportFullBackup}
             syncStatusMsg={syncStatusMsg}
             isSyncing={isSyncing}
+            updateInfo={updateInfo}
+            isCheckingUpdate={isCheckingUpdate}
+            onCheckUpdate={handleManualCheckUpdate}
           />
         )}
       </main>

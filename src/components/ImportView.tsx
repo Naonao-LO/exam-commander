@@ -7,6 +7,7 @@ import {
   Copy,
   Download,
   FileText,
+  RefreshCw,
   Sparkles,
   Upload,
 } from 'lucide-react';
@@ -14,6 +15,8 @@ import { AppState, SyncConfig } from '../types';
 import { parseStudyMarkdown } from '../utils/markdownParser';
 import { buildStep1OutlinePrompt, buildStep2DetailPrompt } from '../utils/prompts';
 import { SUPABASE_SETUP_SQL } from '../utils/storage';
+import { UpdateCheckResult } from '../utils/updater';
+import { APP_VERSION } from '../version';
 
 interface ImportViewProps {
   state: AppState;
@@ -25,6 +28,9 @@ interface ImportViewProps {
   onImportFullBackup: (jsonText: string) => boolean;
   syncStatusMsg: string | null;
   isSyncing: boolean;
+  updateInfo: UpdateCheckResult | null;
+  isCheckingUpdate: boolean;
+  onCheckUpdate: () => Promise<void>;
 }
 
 export const ImportView: React.FC<ImportViewProps> = ({
@@ -37,6 +43,9 @@ export const ImportView: React.FC<ImportViewProps> = ({
   onImportFullBackup,
   syncStatusMsg,
   isSyncing,
+  updateInfo,
+  isCheckingUpdate,
+  onCheckUpdate,
 }) => {
   const defaultId = initialCourseId && state.courses.some((c) => c.id === initialCourseId)
     ? initialCourseId
@@ -369,6 +378,42 @@ export const ImportView: React.FC<ImportViewProps> = ({
             </div>
           </div>
         )}
+      </section>
+
+      {/* App Version & Manual Update Check */}
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E5DFD3] bg-white px-5 py-4 text-xs">
+        <div className="text-[#526071]">
+          当前版本：<strong className="text-[#18202B]">v{APP_VERSION}</strong>
+          {updateInfo && !updateInfo.hasUpdate && !updateInfo.error && (
+            <span className="ml-2 text-[#1F7A5A]">· 已是最新版本</span>
+          )}
+          {updateInfo?.error && <span className="ml-2 text-[#B85D3B]">· {updateInfo.error}</span>}
+          {updateInfo?.hasUpdate && (
+            <span className="ml-2 font-semibold text-[#B85D3B]">· 发现新版 v{updateInfo.latestVersion}</span>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          {updateInfo?.hasUpdate && (
+            <a
+              href={updateInfo.downloadUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 rounded-xl bg-[#B85D3B] px-3 py-1.5 font-semibold text-white hover:bg-[#9D4E30]"
+            >
+              <Download className="h-3.5 w-3.5" />
+              下载 v{updateInfo.latestVersion} APK
+            </a>
+          )}
+          <button
+            type="button"
+            onClick={onCheckUpdate}
+            disabled={isCheckingUpdate}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#DCD4C5] bg-[#FAF8F4] px-3 py-1.5 font-medium text-[#1E3A5F] hover:bg-[#EFECE4] disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${isCheckingUpdate ? 'animate-spin' : ''}`} />
+            {isCheckingUpdate ? '检查中...' : '检查软件更新'}
+          </button>
+        </div>
       </section>
     </div>
   );

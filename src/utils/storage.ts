@@ -101,7 +101,9 @@ create policy "allow_all_for_self"
   on study_snapshots
   for all
   using (true)
-  with check (true);`;
+  with check (true);
+grant usage on schema public to anon, authenticated;
+grant all on table public.study_snapshots to anon, authenticated;`;
 
 function isValidSyncConfig(cfg: SyncConfig): boolean {
   return Boolean(cfg.supabaseUrl.trim() && cfg.supabaseAnonKey.trim() && cfg.syncKey.trim());
